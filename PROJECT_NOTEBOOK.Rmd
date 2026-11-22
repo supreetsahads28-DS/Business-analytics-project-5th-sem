@@ -1,0 +1,367 @@
+---
+title: "Library Space and Resource Utilization"
+author: "Supreet Saha"
+date: "`r Sys.Date()`"
+output:
+  html_document:
+    toc: true
+    df_print: paged
+  html_notebook:
+    toc: true
+    toc_float: true
+    theme: cosmo
+    highlight: textmate
+  pdf_document:
+    toc: true
+---
+
+```{r setup, include=FALSE}
+# Configure global chunk options
+knitr::opts_chunk$set(
+  echo = TRUE,      # Show code in the output
+  warning = FALSE,  # Suppress warnings
+  message = FALSE,  # Suppress messages
+  fig.width = 8,    # Default plot width
+  fig.height = 5    # Default plot height
+)
+
+# Load required packages
+library(tidyverse)
+```
+
+## 1. Introduction
+
+A university library offers a limited number of seats, computers, study rooms and reference materials to a large student community. When these are not used evenly, some zones become overcrowded at peak times while others stay under-used.
+
+This project studies **how library space and resources are utilised** across four zones (Reading Hall, Computer Lab, Group Study Rooms and Reference Section), across days of the week, time slots and academic periods (regular weeks vs. exam weeks). It uses **descriptive analytics** to summarise historical usage and to identify peak and low-demand periods.
+
+## 2. Analytics Type and Specific Question
+
+**(a) Type of analytics chosen first:** Descriptive Analytics. It summarises what has already happened using tables, statistical measures and visualisations.
+
+**(b) Specific question:**
+
+> *How does seat occupancy and resource usage in the library vary across zones, days of the week, time slots and exam vs. regular periods, and which zones and time slots are the most and least utilised?*
+
+## 3. Objectives
+
+* To compare seat occupancy across the four library zones.
+* To identify peak and low-demand time slots and days.
+* To compare library usage in exam weeks and regular weeks.
+* To study resource usage (books issued, computer log-ins, room bookings, reference items).
+* To examine the relationship between occupancy, number of visitors and average stay.
+* To suggest ways of improving space and resource planning.
+
+## 4. Dataset Required and Access Plan
+
+**(c) Dataset(s) required**
+
+To answer the question, one table is needed with one row per zone, day, time slot and academic period, containing:
+
+| Variable | Meaning |
+|---|---|
+| Zone, Resource_Type | Library zone and the main resource it offers |
+| Day, Time_Slot, Period | When the usage was recorded (Regular or Exam week) |
+| Total_Seats, Occupied_Seats | Seat capacity and average seats in use |
+| Seat_Occupancy_Percent | Occupied seats as a percentage of total seats |
+| Visitors | Number of visitors in the slot |
+| Avg_Stay_Minutes | Average time a visitor stays |
+| Resource_Transactions | Books issued / computer log-ins / room bookings / reference items consulted |
+| Utilization_Level | Low (<50%), Medium (50-75%), High (75%+) |
+
+**(d) Plan to access the dataset**
+
+1. **Real data source:** request anonymised, aggregated records from the library office: gate/turnstile entry logs, seat or zone head-counts, the library management system (circulation records), computer-lab login logs and study-room booking records.
+2. **Format and privacy:** ask for a CSV export aggregated by zone, day and time slot, with no student names or IDs.
+3. **Working dataset for this notebook:** until the real records are available, a small **synthetic educational dataset** (144 records) is used. It is created by the script `make_data.R`, with a fixed random seed so results can be reproduced. It does not represent actual library statistics.
+4. **Loading:** the CSV file `Library_Space_Resource_Utilization_Dataset.csv` is placed in the same folder as this notebook and read with `read_csv()`. A real dataset with the same columns can later replace it without changing the analysis code.
+
+## 5. Scope of the Study
+
+The study covers four library zones over six working days (Monday to Saturday), three time slots per day, and two academic periods (regular and exam weeks). The analysis focuses on seat occupancy, visitors, average stay and resource transactions.
+
+## 6. Data Import
+
+```{r load-data}
+# Import the dataset
+library_data <- read_csv(
+  "Library_Space_Resource_Utilization_Dataset.csv",
+  show_col_types = FALSE
+)
+
+# Keep days, time slots and levels in their natural order
+library_data <- library_data %>%
+  mutate(
+    Day = factor(Day, levels = c("Monday", "Tuesday", "Wednesday",
+                                 "Thursday", "Friday", "Saturday")),
+    Time_Slot = factor(Time_Slot, levels = c("Morning (9-12)",
+                                             "Afternoon (12-3)",
+                                             "Evening (3-6)")),
+    Period = factor(Period, levels = c("Regular", "Exam")),
+    Utilization_Level = factor(Utilization_Level,
+                               levels = c("Low", "Medium", "High"))
+  )
+
+# Display the first six records
+head(library_data)
+```
+
+## 7. Data Exploration
+
+```{r structure}
+# Dimensions, structure and missing values
+dim(library_data)
+glimpse(library_data)
+colSums(is.na(library_data))
+```
+
+```{r exploration}
+# Summary statistics of the numerical variables
+library_data %>%
+  select(Total_Seats, Visitors, Occupied_Seats, Seat_Occupancy_Percent,
+         Avg_Stay_Minutes, Resource_Transactions) %>%
+  summary()
+```
+
+```{r key-stats}
+# Key descriptive measures of seat occupancy
+mean(library_data$Seat_Occupancy_Percent)
+median(library_data$Seat_Occupancy_Percent)
+min(library_data$Seat_Occupancy_Percent)
+max(library_data$Seat_Occupancy_Percent)
+sd(library_data$Seat_Occupancy_Percent)
+```
+
+## 8. Zone-wise Seat Occupancy
+
+*Definition:* Zone-wise analysis compares the average share of seats in use in each part of the library.
+
+```{r zone-occupancy}
+zone_occupancy <- library_data %>%
+  group_by(Zone) %>%
+  summarise(Avg_Occupancy_Percent = mean(Seat_Occupancy_Percent),
+            Avg_Stay_Minutes = mean(Avg_Stay_Minutes),
+            Total_Visitors = sum(Visitors)) %>%
+  arrange(desc(Avg_Occupancy_Percent))
+
+knitr::kable(zone_occupancy, digits = 1)
+```
+
+```{r zone-plot}
+ggplot(zone_occupancy,
+       aes(x = reorder(Zone, -Avg_Occupancy_Percent),
+           y = Avg_Occupancy_Percent)) +
+  geom_col(fill = "steelblue") +
+  geom_text(aes(label = round(Avg_Occupancy_Percent, 1)), vjust = -0.4) +
+  ylim(0, 100) +
+  labs(title = "Average Seat Occupancy by Zone",
+       x = "Zone", y = "Average Occupancy (%)") +
+  theme_minimal()
+```
+
+## 9. Time-slot Analysis
+
+*Definition:* Time-slot analysis shows at which part of the day the library is busiest.
+
+```{r slot-occupancy}
+slot_occupancy <- library_data %>%
+  group_by(Time_Slot) %>%
+  summarise(Avg_Occupancy_Percent = mean(Seat_Occupancy_Percent),
+            Total_Visitors = sum(Visitors))
+
+knitr::kable(slot_occupancy, digits = 1)
+```
+
+```{r slot-plot}
+ggplot(slot_occupancy, aes(x = Time_Slot, y = Avg_Occupancy_Percent)) +
+  geom_col(fill = "darkorange") +
+  geom_text(aes(label = round(Avg_Occupancy_Percent, 1)), vjust = -0.4) +
+  ylim(0, 100) +
+  labs(title = "Average Seat Occupancy by Time Slot",
+       x = "Time Slot", y = "Average Occupancy (%)") +
+  theme_minimal()
+```
+
+## 10. Day-of-week Analysis
+
+```{r day-occupancy}
+day_occupancy <- library_data %>%
+  group_by(Day) %>%
+  summarise(Avg_Occupancy_Percent = mean(Seat_Occupancy_Percent),
+            Total_Visitors = sum(Visitors))
+
+knitr::kable(day_occupancy, digits = 1)
+```
+
+```{r day-plot}
+ggplot(day_occupancy, aes(x = Day, y = Avg_Occupancy_Percent, group = 1)) +
+  geom_line(colour = "purple", linewidth = 1) +
+  geom_point(colour = "purple", size = 3) +
+  ylim(0, 100) +
+  labs(title = "Average Seat Occupancy by Day of the Week",
+       x = "Day", y = "Average Occupancy (%)") +
+  theme_minimal()
+```
+
+## 11. Zone and Time-slot Heatmap
+
+A heatmap shows, in one picture, which zone is busiest at which time of day.
+
+```{r heatmap}
+heat <- library_data %>%
+  group_by(Zone, Time_Slot) %>%
+  summarise(Avg_Occupancy_Percent = mean(Seat_Occupancy_Percent),
+            .groups = "drop")
+
+ggplot(heat, aes(x = Time_Slot, y = Zone, fill = Avg_Occupancy_Percent)) +
+  geom_tile(colour = "white") +
+  geom_text(aes(label = round(Avg_Occupancy_Percent, 1))) +
+  scale_fill_gradient(low = "lightyellow", high = "red", name = "Occupancy (%)") +
+  labs(title = "Average Occupancy: Zone vs. Time Slot",
+       x = "Time Slot", y = "Zone") +
+  theme_minimal()
+```
+
+## 12. Regular Weeks vs. Exam Weeks
+
+```{r period-occupancy}
+period_zone <- library_data %>%
+  group_by(Zone, Period) %>%
+  summarise(Avg_Occupancy_Percent = mean(Seat_Occupancy_Percent),
+            .groups = "drop")
+
+knitr::kable(period_zone, digits = 1)
+```
+
+```{r period-plot}
+ggplot(period_zone, aes(x = Zone, y = Avg_Occupancy_Percent, fill = Period)) +
+  geom_col(position = "dodge") +
+  scale_fill_manual(values = c(Regular = "skyblue", Exam = "tomato")) +
+  ylim(0, 100) +
+  labs(title = "Seat Occupancy: Regular vs. Exam Weeks",
+       x = "Zone", y = "Average Occupancy (%)") +
+  theme_minimal()
+```
+
+## 13. Resource Usage Analysis
+
+*Definition:* Resource usage counts how often the main resource of each zone is used (books issued, computer log-ins, room bookings, reference items consulted).
+
+```{r resource-usage}
+resource_usage <- library_data %>%
+  group_by(Zone, Resource_Type) %>%
+  summarise(Total_Transactions = sum(Resource_Transactions),
+            Avg_per_Slot = mean(Resource_Transactions),
+            .groups = "drop") %>%
+  arrange(desc(Total_Transactions))
+
+knitr::kable(resource_usage, digits = 1)
+```
+
+```{r resource-plot}
+ggplot(resource_usage,
+       aes(x = reorder(Resource_Type, -Total_Transactions),
+           y = Total_Transactions)) +
+  geom_col(fill = "seagreen") +
+  labs(title = "Total Resource Transactions by Resource Type",
+       x = "Resource Type", y = "Total Transactions") +
+  theme_minimal()
+```
+
+## 14. Utilization Level Distribution
+
+```{r utilization-levels}
+level_counts <- library_data %>%
+  count(Utilization_Level) %>%
+  mutate(Percent = round(100 * n / sum(n), 1))
+
+knitr::kable(level_counts)
+```
+
+```{r level-plot}
+ggplot(level_counts, aes(x = Utilization_Level, y = n,
+                         fill = Utilization_Level)) +
+  geom_col(show.legend = FALSE) +
+  scale_fill_manual(values = c(Low = "lightgreen", Medium = "gold",
+                               High = "tomato")) +
+  labs(title = "Number of Records by Utilization Level",
+       x = "Utilization Level", y = "Number of Records") +
+  theme_minimal()
+```
+
+## 15. Relationship and Correlation Analysis
+
+*Definition:* Correlation measures the strength and direction of the linear relationship between two numerical variables. A value near +1 means both rise together, near -1 means one falls as the other rises, and near 0 means little linear relationship.
+
+```{r scatter}
+ggplot(library_data, aes(x = Visitors, y = Seat_Occupancy_Percent,
+                         colour = Zone)) +
+  geom_point(size = 2, alpha = 0.8) +
+  geom_smooth(aes(group = 1), method = "lm", se = FALSE, colour = "black") +
+  labs(title = "Visitors vs. Seat Occupancy",
+       x = "Visitors", y = "Seat Occupancy (%)") +
+  theme_minimal()
+```
+
+```{r correlation}
+cor(library_data$Visitors, library_data$Seat_Occupancy_Percent)
+cor(library_data$Seat_Occupancy_Percent, library_data$Avg_Stay_Minutes)
+cor(library_data$Visitors, library_data$Resource_Transactions)
+```
+
+## 16. Major Findings
+
+```{r findings}
+top_zone   <- zone_occupancy[which.max(zone_occupancy$Avg_Occupancy_Percent), ]
+low_zone   <- zone_occupancy[which.min(zone_occupancy$Avg_Occupancy_Percent), ]
+top_slot   <- slot_occupancy[which.max(slot_occupancy$Avg_Occupancy_Percent), ]
+top_day    <- day_occupancy[which.max(day_occupancy$Avg_Occupancy_Percent), ]
+low_day    <- day_occupancy[which.min(day_occupancy$Avg_Occupancy_Percent), ]
+top_resource <- resource_usage[which.max(resource_usage$Total_Transactions), ]
+
+exam_gain <- library_data %>%
+  group_by(Period) %>%
+  summarise(m = mean(Seat_Occupancy_Percent))
+exam_increase <- exam_gain$m[exam_gain$Period == "Exam"] -
+                 exam_gain$m[exam_gain$Period == "Regular"]
+
+cat("Most utilised zone:", top_zone$Zone,
+    "(", round(top_zone$Avg_Occupancy_Percent, 1), "% )\n")
+cat("Least utilised zone:", low_zone$Zone,
+    "(", round(low_zone$Avg_Occupancy_Percent, 1), "% )\n")
+cat("Busiest time slot:", as.character(top_slot$Time_Slot), "\n")
+cat("Busiest day:", as.character(top_day$Day), "\n")
+cat("Quietest day:", as.character(low_day$Day), "\n")
+cat("Resource with most transactions:", top_resource$Resource_Type, "\n")
+cat("Exam weeks raise average occupancy by",
+    round(exam_increase, 1), "percentage points\n")
+cat("Share of records with High utilisation:",
+    level_counts$Percent[level_counts$Utilization_Level == "High"], "%\n")
+```
+
+## 17. Recommendations
+
+* Add or reserve extra seats and staff in the busiest zone and time slot, especially during exam weeks.
+* Promote the least-used zone and the quieter time slots and days to spread demand.
+* Extend opening hours or add temporary seating in exam weeks, when occupancy rises sharply.
+* Review the number of computers and the booking rules for study rooms, where demand is concentrated in specific slots.
+* Start collecting real zone-wise head-counts and booking records so these findings can be confirmed with actual data.
+
+## 18. Limitations
+
+* The dataset is a small **synthetic educational sample** (144 records), not official library statistics.
+* Only four zones, six weekdays, three time slots and two academic periods are covered.
+* Each record is an average for a zone, day and slot, so individual user behaviour cannot be studied.
+* Descriptive analytics only explains *what happened*. It does not explain *why* (diagnostic) or forecast demand (predictive).
+* The results should not be generalised to any particular real library.
+
+## 19. Conclusion
+
+This notebook used descriptive analytics to study library space and resource utilisation. Tables, statistical summaries and graphs were used to compare zones, time slots, days and academic periods, and to examine resource usage. The analysis gives a basic picture of when and where library demand is highest and lowest. The next step could be **diagnostic analytics** (why certain zones or slots are under-used), followed by predictive analytics for forecasting demand once real data is available.
+
+## 20. References and Data Source Note
+
+* Dataset: Library Space and Resource Utilization Dataset, a synthetic educational dataset created for this project (`make_data.R`).
+* Software: R and RStudio.
+* Packages: tidyverse (readr, dplyr, ggplot2) and knitr.
+* Analysis type: Descriptive Analytics.
