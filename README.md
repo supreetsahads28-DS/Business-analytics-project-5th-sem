@@ -121,6 +121,3 @@ Full tables are in `outputs/tables/`, charts in `outputs/plots/`, and the writte
 * Add diagnostic analytics to explain why some zones or slots are under-used.
 * Add predictive models to forecast demand, for example by day and period.
 
-## AI assistance
-
-Claude (Anthropic's AI assistant) was used during this project to help diagnose a knitting error, draft the dataset-generation script, notebook and project code, and explain the results. The topic, project framing and reference material were supplied by the author.
